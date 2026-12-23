@@ -18,6 +18,8 @@
     markButton = null,
     clearButton = null,
     lockedSlot = null,
+    autoOffScene = null, // partida em que o jogador desligou a mira automática
+    solveCost = 0,
     lastFired = null;
   const finite = Number.isFinite;
   window.addEventListener("message", (e) => {
@@ -157,6 +159,7 @@
       clientY > r.bottom
     )
       return false;
+    autoOff();
     lockedSlot = null;
     target = {
       x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
@@ -206,6 +209,7 @@
     "keydown",
     (e) => {
       if (e.key === "Escape") {
+        autoOff();
         reset();
         return;
       }
@@ -324,6 +328,7 @@
       });
       clearButton = hudButton(() => {
         marking = false;
+        autoOff();
         reset();
       });
       clearButton.textContent = "Limpar alvo";
@@ -360,7 +365,8 @@
     if (!fresh) marking = false;
     const label = marking ? "Toque no alvo…" : "Marcar ponto";
     if (markButton.textContent !== label) markButton.textContent = label;
-    markButton.style.display = fresh ? "block" : "none";
+    markButton.style.display =
+      fresh && lockedSlot === null ? "block" : "none";
     clearButton.style.display = fresh && target ? "block" : "none";
   }
   function enemies() {
@@ -376,20 +382,32 @@
     const far = (p) => Math.hypot(p.x - self.x, p.y - self.y);
     return list.reduce((a, b) => (far(b) < far(a) ? b : a));
   }
-  // Primeiro clique trava o mais próximo; os seguintes percorrem a lista.
+  // Esc, "Limpar alvo" e a mira manual desligam a detecção só nesta partida.
+  function autoOff() {
+    if (valid(frame)) autoOffScene = frame.terrainSceneId;
+  }
+  // Religa a detecção no mais próximo; se já travado, percorre a lista.
   function nextEnemy() {
+    autoOffScene = null;
     const list = enemies();
     if (!list.length) return;
     const i = list.findIndex((p) => p.slot === lockedSlot);
     lockedSlot = (i < 0 ? nearestEnemy(list) : list[(i + 1) % list.length]).slot;
     followLock();
   }
-  // Mantém o alvo sobre o inimigo travado; se ele for eliminado, passa ao mais
-  // próximo que restar.
+  // Trava sozinho no inimigo mais próximo e mantém o alvo sobre ele; se for
+  // eliminado, passa ao mais próximo que restar.
   function followLock() {
-    if (lockedSlot === null) return;
+    if (
+      lockedSlot === null &&
+      (!valid(frame) || autoOffScene === frame.terrainSceneId)
+    )
+      return;
     const list = enemies();
-    if (!list.length) return reset();
+    if (!list.length) {
+      if (lockedSlot !== null) reset();
+      return;
+    }
     const enemy =
       list.find((p) => p.slot === lockedSlot) || nearestEnemy(list);
     lockedSlot = enemy.slot;
@@ -746,26 +764,34 @@
       args.terrain = terrain;
       args.terrainVerified = false;
     }
+    let stale = false;
     if (key !== cacheKey) {
-      if (performance.now() - lastSolve < 100) {
+      // Aparelho lento: o cálculo ocupa no máximo ~1/5 do tempo.
+      if (performance.now() - lastSolve < Math.max(100, solveCost * 4)) {
         status.textContent = "Recalculando…";
-        return;
-      }
-      try {
-        result = GBWSolver.solve(args);
+        // Mantém a linha anterior na tela, sem liberar disparo com ela.
+        if (!result?.ok) return;
+        stale = true;
+      } else {
+        const start = performance.now();
+        try {
+          result = GBWSolver.solve(args);
+        } catch (e) {
+          result = { ok: false, reason: e.message };
+        }
         cacheKey = key;
         lastSolve = performance.now();
-      } catch (e) {
-        result = { ok: false, reason: e.message };
-        cacheKey = key;
+        solveCost = lastSolve - start;
       }
     }
     if (!result?.ok) {
       status.textContent = result?.reason || "Calculando…";
       return;
     }
-    solutionAt = performance.now();
-    armDrag(result.power);
+    if (!stale) {
+      solutionAt = performance.now();
+      armDrag(result.power);
+    }
     const color = isNak
       ? "#ffb347"
       : result.warnings?.some((w) => /TORNADO|ESPELHO|Espelho/.test(w))

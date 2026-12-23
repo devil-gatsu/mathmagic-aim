@@ -15,3 +15,5 @@ V1.8: Armor S1 experimental: velocidade 9.2, vento e impulso vertical ajustados;
 V1.9.2: Drag automático. Marque o alvo com Ctrl, clique com o esquerdo e arraste: o botão é solto quando a força da cena chega na força calculada (erro alvo 0,3; não solta acima de 1). Somente turno próprio e partidas sem outros humanos. Esc desarma; soltar antes dispara manualmente. Eventos sintéticos podem ser rejeitados pelo jogo. Testado só em simulação.
 
 V1.9.3: Trava de inimigo. Botão "Travar inimigo" no HUD marca o mais próximo e acompanha a posição dele; "Trocar alvo" passa ao próximo. Eliminado, passa ao mais próximo restante. Ctrl volta à mira manual; Esc limpa. Somente partidas sem outros humanos. O alvo é a posição x/y do mobile no estado do jogo. Testado só em simulação.
+
+V1.11.0: Detecção automática do inimigo, sem Ctrl. Ao começar a partida, trava no inimigo vivo mais próximo. Esc / "Limpar alvo" desliga nesta partida; "Travar inimigo" religa. Ctrl / "Marcar ponto" continuam como mira manual opcional. Detecção e disparo automático somente em partidas sem outros humanos.
