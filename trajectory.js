@@ -14,6 +14,12 @@
     cursor = null,
     guide = null,
     hudInfo = null,
+    lockButton = null,
+    markButton = null,
+    clearButton = null,
+    lockedSlot = null,
+    autoOffScene = null, // partida em que o jogador desligou a mira automática
+    solveCost = 0,
     lastFired = null;
   const finite = Number.isFinite;
   window.addEventListener("message", (e) => {
@@ -104,6 +110,7 @@
     );
   }
   function reset() {
+    lockedSlot = null;
     target = null;
     result = null;
     cacheKey = "";
@@ -129,6 +136,63 @@
     cursor = null;
     ctrlCaptured = false;
   });
+  // Marca o ponto da tela como alvo manual; substitui a trava de inimigo.
+  function aimAt({ clientX, clientY, target: over }) {
+    const c = frame,
+      cv = canvas();
+    if (
+      !enabled?.checked ||
+      panel?.contains(over) ||
+      !valid(c) ||
+      !geometry(c) ||
+      !cv ||
+      performance.now() - at > 1800
+    )
+      return false;
+    const r = cv.getBoundingClientRect();
+    if (
+      !r.width ||
+      !r.height ||
+      clientX < r.left ||
+      clientX > r.right ||
+      clientY < r.top ||
+      clientY > r.bottom
+    )
+      return false;
+    autoOff();
+    lockedSlot = null;
+    target = {
+      x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
+      y: (((clientY - r.top) * c.stageHeight) / r.height - c.worldY) / c.scale,
+    };
+    cacheKey = "";
+    result = null;
+    return true;
+  }
+  // Toque: não há Ctrl/Esc. O botão "Marcar ponto" arma a marcação e o próximo
+  // toque no jogo define o alvo, sem chegar ao jogo.
+  const touchUi = matchMedia("(pointer: coarse)").matches;
+  let marking = false,
+    swallowing = false;
+  if (touchUi)
+    for (const type of [
+      "pointerdown", "pointermove", "pointerup", "touchstart", "touchmove",
+      "touchend", "mousedown", "mousemove", "mouseup", "click",
+    ])
+      window.addEventListener(
+        type,
+        (e) => {
+          if (!e.isTrusted) return;
+          if (type === "pointerdown") {
+            swallowing = marking && !panel?.contains(e.target);
+            if (swallowing && aimAt(e)) marking = false;
+          }
+          if (!swallowing) return;
+          if (e.cancelable) e.preventDefault();
+          e.stopImmediatePropagation();
+        },
+        { capture: true, passive: false },
+      );
   let ctrlCaptured = false;
   window.addEventListener(
     "keyup",
@@ -145,6 +209,7 @@
     "keydown",
     (e) => {
       if (e.key === "Escape") {
+        autoOff();
         reset();
         return;
       }
@@ -155,38 +220,10 @@
         return;
       }
       if (e.repeat || !cursor) return;
-      const c = frame,
-        cv = canvas();
-      if (
-        !enabled?.checked ||
-        panel?.contains(cursor.target) ||
-        !valid(c) ||
-        !geometry(c) ||
-        !cv ||
-        performance.now() - at > 1800
-      )
-        return;
-      const r = cv.getBoundingClientRect();
-      const { clientX, clientY } = cursor;
-      if (
-        !r.width ||
-        !r.height ||
-        clientX < r.left ||
-        clientX > r.right ||
-        clientY < r.top ||
-        clientY > r.bottom
-      )
-        return;
+      if (!aimAt(cursor)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       ctrlCaptured = true;
-      target = {
-        x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
-        y:
-          (((clientY - r.top) * c.stageHeight) / r.height - c.worldY) / c.scale,
-      };
-      cacheKey = "";
-      result = null;
     },
     true,
   );
@@ -271,7 +308,8 @@
     const hud = document.createElement("div");
     hud.id = "mathmagic-hud";
     hud.style.cssText =
-      "position:fixed;left:10px;top:10px;z-index:2147483647;pointer-events:none;" +
+      "position:fixed;left:calc(10px + env(safe-area-inset-left,0px));" +
+      "top:calc(10px + env(safe-area-inset-top,0px));z-index:2147483647;pointer-events:none;" +
       "padding:6px 9px;border:1px solid rgba(140,185,220,.25);border-radius:5px;" +
       "background:rgba(8,14,24,.45);color:#e6eef5;font:11px/1.5 Arial,sans-serif;" +
       "text-align:left;white-space:pre;text-shadow:0 1px 2px rgba(0,0,0,.9)";
@@ -279,8 +317,119 @@
     title.textContent = "MathMagic Aim Pro";
     title.style.cssText = "font-weight:600;font-size:12px;color:#91cfff";
     hudInfo = document.createElement("div");
-    hud.append(title, hudInfo);
+    lockButton = hudButton(() => {
+      marking = false;
+      nextEnemy();
+    });
+    hud.append(title, hudInfo, lockButton);
+    if (touchUi) {
+      markButton = hudButton(() => {
+        marking = !marking;
+      });
+      clearButton = hudButton(() => {
+        marking = false;
+        autoOff();
+        reset();
+      });
+      clearButton.textContent = "Limpar alvo";
+      hud.append(markButton, clearButton);
+    }
     document.body.append(hud);
+    panel = hud;
+  }
+  function hudButton(onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.style.cssText =
+      "display:none;pointer-events:auto;cursor:pointer;margin-top:4px;" +
+      `padding:${touchUi ? "8px 10px" : "2px 8px"};touch-action:manipulation;` +
+      "border:1px solid rgba(145,207,255,.45);border-radius:4px;" +
+      "background:rgba(145,207,255,.18);color:#e6eef5;font:11px/1.4 Arial,sans-serif";
+    // O clique não pode chegar ao jogo nem dar foco ao botão: com foco, o
+    // Espaço (tiro no modo Slice) acionaria o botão.
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"])
+      b.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.isTrusted) onClick();
+    });
+    return b;
+  }
+  function updateTouchButtons(fresh) {
+    if (!touchUi) return;
+    if (!fresh) marking = false;
+    const label = marking ? "Toque no alvo…" : "Marcar ponto";
+    if (markButton.textContent !== label) markButton.textContent = label;
+    markButton.style.display =
+      fresh && lockedSlot === null ? "block" : "none";
+    clearButton.style.display = fresh && target ? "block" : "none";
+  }
+  function enemies() {
+    if (!valid(frame) || !frame.botsOnly) return [];
+    const self = frame.scenePlayers.find((p) => p.me);
+    if (!self) return [];
+    return frame.scenePlayers
+      .filter((p) => !p.me && p.alive && (!self.team || p.team !== self.team))
+      .sort((a, b) => a.slot - b.slot);
+  }
+  function nearestEnemy(list) {
+    const self = frame.scenePlayers.find((p) => p.me);
+    const far = (p) => Math.hypot(p.x - self.x, p.y - self.y);
+    return list.reduce((a, b) => (far(b) < far(a) ? b : a));
+  }
+  // Esc, "Limpar alvo" e a mira manual desligam a detecção só nesta partida.
+  function autoOff() {
+    if (valid(frame)) autoOffScene = frame.terrainSceneId;
+  }
+  // Religa a detecção no mais próximo; se já travado, percorre a lista.
+  function nextEnemy() {
+    autoOffScene = null;
+    const list = enemies();
+    if (!list.length) return;
+    const i = list.findIndex((p) => p.slot === lockedSlot);
+    lockedSlot = (i < 0 ? nearestEnemy(list) : list[(i + 1) % list.length]).slot;
+    followLock();
+  }
+  // Trava sozinho no inimigo mais próximo e mantém o alvo sobre ele; se for
+  // eliminado, passa ao mais próximo que restar.
+  function followLock() {
+    if (
+      lockedSlot === null &&
+      (!valid(frame) || autoOffScene === frame.terrainSceneId)
+    )
+      return;
+    const list = enemies();
+    if (!list.length) {
+      if (lockedSlot !== null) reset();
+      return;
+    }
+    const enemy =
+      list.find((p) => p.slot === lockedSlot) || nearestEnemy(list);
+    lockedSlot = enemy.slot;
+    if (target?.x !== enemy.x || target?.y !== enemy.y)
+      target = { x: enemy.x, y: enemy.y };
+  }
+  function updateLockButton(fresh, list) {
+    const locked = lockedSlot !== null;
+    const label = !fresh
+      ? ""
+      : !frame.botsOnly
+        ? "Travar inimigo: só contra bots"
+        : !locked && list.length
+          ? "Travar inimigo"
+          : locked && list.length > 1
+            ? "Trocar alvo"
+            : "";
+    const off = fresh && !frame.botsOnly;
+    if (lockButton.textContent !== label) lockButton.textContent = label;
+    lockButton.style.display = label ? "block" : "none";
+    lockButton.style.opacity = off ? ".6" : "1";
+    lockButton.style.pointerEvents = off ? "none" : "auto";
   }
   const MOBILE_NAMES = { jd: "JD", asate: "A.Sate", jfrog: "J.Frog" };
   function mobileName(value) {
@@ -293,10 +442,29 @@
   function updateHud() {
     const fresh = valid(frame) && performance.now() - at < 1800;
     const self = fresh ? frame.scenePlayers.find((p) => p.me) : null;
+    const list = fresh ? enemies() : [];
+    const i = list.findIndex((p) => p.slot === lockedSlot);
+    updateLockButton(fresh, list);
+    updateTouchButtons(fresh);
     const text =
       `Mobile: ${mobileName(self?.mobile)}\n` +
+      (i < 0
+        ? ""
+        : `Alvo: ${mobileName(list[i].mobile)} (${i + 1}/${list.length})\n`) +
       `Force: ${lastFired?.power ?? "—"} | Angle: ${lastFired?.angle ?? "—"}`;
-    if (hudInfo.textContent !== text) hudInfo.textContent = text;
+    const full = target ? `${text}\nDrag auto: ${dragState()}` : text;
+    if (hudInfo.textContent !== full) hudInfo.textContent = full;
+  }
+  let dragArmedAt = -Infinity;
+  function dragState() {
+    if (!frame?.botsOnly) return "só contra bots";
+    return performance.now() - dragArmedAt < 200 ? "pronto" : "aguardando";
+  }
+  // Renovado a cada quadro com solução válida; drag-release.js expira sozinho.
+  function armDrag(power) {
+    if (!frame.botsOnly || !ownTurn() || charge) return;
+    dragArmedAt = performance.now();
+    window.postMessage({ channel: "__MMA_DRAG_V1__", power }, location.origin);
   }
   function ownTurn() {
     const c = frame;
@@ -495,6 +663,7 @@
   }
   function loop() {
     requestAnimationFrame(loop);
+    followLock();
     tickCharge();
     updateHud();
     hideGuide();
@@ -595,25 +764,34 @@
       args.terrain = terrain;
       args.terrainVerified = false;
     }
+    let stale = false;
     if (key !== cacheKey) {
-      if (performance.now() - lastSolve < 100) {
+      // Aparelho lento: o cálculo ocupa no máximo ~1/5 do tempo.
+      if (performance.now() - lastSolve < Math.max(100, solveCost * 4)) {
         status.textContent = "Recalculando…";
-        return;
-      }
-      try {
-        result = GBWSolver.solve(args);
+        // Mantém a linha anterior na tela, sem liberar disparo com ela.
+        if (!result?.ok) return;
+        stale = true;
+      } else {
+        const start = performance.now();
+        try {
+          result = GBWSolver.solve(args);
+        } catch (e) {
+          result = { ok: false, reason: e.message };
+        }
         cacheKey = key;
         lastSolve = performance.now();
-      } catch (e) {
-        result = { ok: false, reason: e.message };
-        cacheKey = key;
+        solveCost = lastSolve - start;
       }
     }
     if (!result?.ok) {
       status.textContent = result?.reason || "Calculando…";
       return;
     }
-    solutionAt = performance.now();
+    if (!stale) {
+      solutionAt = performance.now();
+      armDrag(result.power);
+    }
     const color = isNak
       ? "#ffb347"
       : result.warnings?.some((w) => /TORNADO|ESPELHO|Espelho/.test(w))
