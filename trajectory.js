@@ -370,7 +370,8 @@
     clearButton.style.display = fresh && target ? "block" : "none";
   }
   function enemies() {
-    if (!valid(frame) || !frame.botsOnly) return [];
+    // Alvos válidos em partidas com bots ou jogadores humanos.
+    if (!valid(frame)) return [];
     const self = frame.scenePlayers.find((p) => p.me);
     if (!self) return [];
     return frame.scenePlayers
@@ -418,14 +419,12 @@
     const locked = lockedSlot !== null;
     const label = !fresh
       ? ""
-      : !frame.botsOnly
-        ? "Travar inimigo: só contra bots"
-        : !locked && list.length
-          ? "Travar inimigo"
-          : locked && list.length > 1
-            ? "Trocar alvo"
-            : "";
-    const off = fresh && !frame.botsOnly;
+      : !locked && list.length
+        ? "Travar inimigo"
+        : locked && list.length > 1
+          ? "Trocar alvo"
+          : "";
+    const off = false;
     if (lockButton.textContent !== label) lockButton.textContent = label;
     lockButton.style.display = label ? "block" : "none";
     lockButton.style.opacity = off ? ".6" : "1";
@@ -457,12 +456,12 @@
   }
   let dragArmedAt = -Infinity;
   function dragState() {
-    if (!frame?.botsOnly) return "só contra bots";
     return performance.now() - dragArmedAt < 200 ? "pronto" : "aguardando";
   }
   // Renovado a cada quadro com solução válida; drag-release.js expira sozinho.
+  // O disparo assistido depende do turno local, não do tipo de adversário.
   function armDrag(power) {
-    if (!frame.botsOnly || !ownTurn() || charge) return;
+    if (!ownTurn() || charge) return;
     dragArmedAt = performance.now();
     window.postMessage({ channel: "__MMA_DRAG_V1__", power }, location.origin);
   }
