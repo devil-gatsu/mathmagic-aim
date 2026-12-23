@@ -6,6 +6,12 @@
  const CHANNEL='__GBW_CAMERA_LIVE_V29__';
  if(window.__GBW_CAMERA_HOOK_CORE_V29__)return;
  let liveScene=null;
+ // Numero estavel por jogador, para seguir um alvo sem expor o id da conta.
+ const slots=new Map();
+ function slotOf(id){
+  if(!slots.has(id))slots.set(id,slots.size+1);
+  return slots.get(id);
+ }
  // Partida de treino: ninguem alem do jogador local e humano. Falha fechada se
  // o tipo de algum jogador for desconhecido.
  function botsOnly(players,myId){
@@ -60,7 +66,8 @@
     const state=scene.state||{};
     // Replay/offline battle scenes own their own MapSchema state and do not open
     // the server WebSocket watched by state-tracker.js. Observe only public scene
-    // fields; never read usernames, auth/session identifiers, or HP.
+    // fields; never emit usernames, auth/session identifiers, or HP values
+    // (HP only decides the `alive` flag).
     const statePlayers=state.players;
     const activeActor=typeof state.activePlayerId==='string'?state.activePlayerId:null;
     const cameraFocusActor=typeof scene.turnFocusPlayerId==='string'?scene.turnFocusPlayerId:null;
@@ -70,7 +77,8 @@
       for(const [actor,player] of statePlayers.entries()){
        if(candidates.length>=16)break;
        if(!finite(player?.x)||!finite(player?.y))continue;
-       candidates.push({x:player.x,y:player.y,
+       candidates.push({x:player.x,y:player.y,slot:slotOf(actor),
+         alive:!(finite(player.hp)&&player.hp<=0),
          mobile:String(player.mobileId||'').slice(0,32),
          team:String(player.team||'').slice(0,12),
          controller:String(player.controller||'').slice(0,12),

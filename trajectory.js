@@ -14,6 +14,8 @@
     cursor = null,
     guide = null,
     hudInfo = null,
+    lockButton = null,
+    lockedSlot = null,
     lastFired = null;
   const finite = Number.isFinite;
   window.addEventListener("message", (e) => {
@@ -104,6 +106,7 @@
     );
   }
   function reset() {
+    lockedSlot = null;
     target = null;
     result = null;
     cacheKey = "";
@@ -180,6 +183,7 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       ctrlCaptured = true;
+      lockedSlot = null; // mira manual substitui a trava
       target = {
         x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
         y:
@@ -279,8 +283,78 @@
     title.textContent = "MathMagic Aim Pro";
     title.style.cssText = "font-weight:600;font-size:12px;color:#91cfff";
     hudInfo = document.createElement("div");
-    hud.append(title, hudInfo);
+    lockButton = document.createElement("button");
+    lockButton.type = "button";
+    lockButton.tabIndex = -1;
+    lockButton.style.cssText =
+      "display:none;pointer-events:auto;cursor:pointer;margin-top:4px;padding:2px 8px;" +
+      "border:1px solid rgba(145,207,255,.45);border-radius:4px;" +
+      "background:rgba(145,207,255,.18);color:#e6eef5;font:11px/1.4 Arial,sans-serif";
+    // O clique não pode chegar ao jogo nem dar foco ao botão: com foco, o
+    // Espaço (tiro no modo Slice) acionaria o botão.
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"])
+      lockButton.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    lockButton.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.isTrusted) nextEnemy();
+    });
+    hud.append(title, hudInfo, lockButton);
     document.body.append(hud);
+    panel = hud;
+  }
+  function enemies() {
+    if (!valid(frame) || !frame.botsOnly) return [];
+    const self = frame.scenePlayers.find((p) => p.me);
+    if (!self) return [];
+    return frame.scenePlayers
+      .filter((p) => !p.me && p.alive && (!self.team || p.team !== self.team))
+      .sort((a, b) => a.slot - b.slot);
+  }
+  function nearestEnemy(list) {
+    const self = frame.scenePlayers.find((p) => p.me);
+    const far = (p) => Math.hypot(p.x - self.x, p.y - self.y);
+    return list.reduce((a, b) => (far(b) < far(a) ? b : a));
+  }
+  // Primeiro clique trava o mais próximo; os seguintes percorrem a lista.
+  function nextEnemy() {
+    const list = enemies();
+    if (!list.length) return;
+    const i = list.findIndex((p) => p.slot === lockedSlot);
+    lockedSlot = (i < 0 ? nearestEnemy(list) : list[(i + 1) % list.length]).slot;
+    followLock();
+  }
+  // Mantém o alvo sobre o inimigo travado; se ele for eliminado, passa ao mais
+  // próximo que restar.
+  function followLock() {
+    if (lockedSlot === null) return;
+    const list = enemies();
+    if (!list.length) return reset();
+    const enemy =
+      list.find((p) => p.slot === lockedSlot) || nearestEnemy(list);
+    lockedSlot = enemy.slot;
+    if (target?.x !== enemy.x || target?.y !== enemy.y)
+      target = { x: enemy.x, y: enemy.y };
+  }
+  function updateLockButton(fresh, list) {
+    const locked = lockedSlot !== null;
+    const label = !fresh
+      ? ""
+      : !frame.botsOnly
+        ? "Travar inimigo: só contra bots"
+        : !locked && list.length
+          ? "Travar inimigo"
+          : locked && list.length > 1
+            ? "Trocar alvo"
+            : "";
+    const off = fresh && !frame.botsOnly;
+    if (lockButton.textContent !== label) lockButton.textContent = label;
+    lockButton.style.display = label ? "block" : "none";
+    lockButton.style.opacity = off ? ".6" : "1";
+    lockButton.style.pointerEvents = off ? "none" : "auto";
   }
   const MOBILE_NAMES = { jd: "JD", asate: "A.Sate", jfrog: "J.Frog" };
   function mobileName(value) {
@@ -293,8 +367,14 @@
   function updateHud() {
     const fresh = valid(frame) && performance.now() - at < 1800;
     const self = fresh ? frame.scenePlayers.find((p) => p.me) : null;
+    const list = fresh ? enemies() : [];
+    const i = list.findIndex((p) => p.slot === lockedSlot);
+    updateLockButton(fresh, list);
     const text =
       `Mobile: ${mobileName(self?.mobile)}\n` +
+      (i < 0
+        ? ""
+        : `Alvo: ${mobileName(list[i].mobile)} (${i + 1}/${list.length})\n`) +
       `Force: ${lastFired?.power ?? "—"} | Angle: ${lastFired?.angle ?? "—"}`;
     const full = target ? `${text}\nDrag auto: ${dragState()}` : text;
     if (hudInfo.textContent !== full) hudInfo.textContent = full;
@@ -507,6 +587,7 @@
   }
   function loop() {
     requestAnimationFrame(loop);
+    followLock();
     tickCharge();
     updateHud();
     hideGuide();

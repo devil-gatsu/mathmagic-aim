@@ -119,7 +119,7 @@
     "pointerdown",
     (e) => {
       if (!e.isTrusted || e.button !== 0 || !e.isPrimary) return;
-      if (e.target?.closest?.("input,textarea,select,[contenteditable=true]"))
+      if (e.target?.closest?.("#mathmagic-hud,input,textarea,select,[contenteditable=true]"))
         return;
       const start = power();
       if (start === null) return;
