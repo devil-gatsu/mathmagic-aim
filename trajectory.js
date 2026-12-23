@@ -12,7 +12,9 @@
     result = null,
     lastSolve = 0,
     cursor = null,
-    guide = null;
+    guide = null,
+    hudInfo = null,
+    lastFired = null;
   const finite = Number.isFinite;
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin) return;
@@ -113,6 +115,7 @@
     overlay.style.cssText =
       "position:fixed;pointer-events:none;z-index:2147483646;overflow:hidden";
     document.body.append(overlay);
+    createHud();
     loop();
   }
   window.addEventListener(
@@ -238,6 +241,63 @@
       samples,
     });
   });
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (
+      e.source !== window ||
+      e.origin !== location.origin ||
+      m?.channel !== "GBW_TRAINING_FIRE_V16" ||
+      !finite(m.power) ||
+      !finite(m.angle)
+    )
+      return;
+    // O pacote traz o ângulo bruto. Em terreno inclinado o jogo exibe outro
+    // valor (angleDisplay), então usamos o exibido se for do mesmo disparo.
+    const shown =
+      valid(frame) &&
+      performance.now() - at < 1800 &&
+      finite(frame.angleDisplay) &&
+      finite(frame.angleRaw) &&
+      Math.abs(frame.angleRaw - m.angle) <= 1.25;
+    lastFired = {
+      power: m.power.toFixed(1),
+      angle: shown
+        ? `${frame.angleDisplay.toFixed(1)}°`
+        : `${m.angle.toFixed(1)}° (nativo)`,
+    };
+  });
+  // HUD compacto e translúcido, independente do estado da trajetória.
+  function createHud() {
+    const hud = document.createElement("div");
+    hud.id = "mathmagic-hud";
+    hud.style.cssText =
+      "position:fixed;left:10px;top:10px;z-index:2147483647;pointer-events:none;" +
+      "padding:6px 9px;border:1px solid rgba(140,185,220,.25);border-radius:5px;" +
+      "background:rgba(8,14,24,.45);color:#e6eef5;font:11px/1.5 Arial,sans-serif;" +
+      "text-align:left;white-space:pre;text-shadow:0 1px 2px rgba(0,0,0,.9)";
+    const title = document.createElement("div");
+    title.textContent = "MathMagic Aim Pro";
+    title.style.cssText = "font-weight:600;font-size:12px;color:#91cfff";
+    hudInfo = document.createElement("div");
+    hud.append(title, hudInfo);
+    document.body.append(hud);
+  }
+  const MOBILE_NAMES = { jd: "JD", asate: "A.Sate", jfrog: "J.Frog" };
+  function mobileName(value) {
+    const id = String(value || "");
+    if (!id) return "—";
+    return (
+      MOBILE_NAMES[id.toLowerCase()] || id.charAt(0).toUpperCase() + id.slice(1)
+    );
+  }
+  function updateHud() {
+    const fresh = valid(frame) && performance.now() - at < 1800;
+    const self = fresh ? frame.scenePlayers.find((p) => p.me) : null;
+    const text =
+      `Mobile: ${mobileName(self?.mobile)}\n` +
+      `Force: ${lastFired?.power ?? "—"} | Angle: ${lastFired?.angle ?? "—"}`;
+    if (hudInfo.textContent !== text) hudInfo.textContent = text;
+  }
   function ownTurn() {
     const c = frame;
     return (
@@ -436,6 +496,7 @@
   function loop() {
     requestAnimationFrame(loop);
     tickCharge();
+    updateHud();
     hideGuide();
     const c = frame,
       cv = canvas();
@@ -586,8 +647,8 @@
           .join(" "),
         fill: "none",
         stroke: underground ? "#ffd166" : color,
-        "stroke-width": underground ? 3 : 2.5,
-        "stroke-dasharray": underground ? "3 5" : "5 3",
+        "stroke-width": underground ? 1.25 : 1,
+        "stroke-dasharray": underground ? "2 4" : "3 3",
       });
     }
     if (entry) {
