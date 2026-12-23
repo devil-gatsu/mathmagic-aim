@@ -58,6 +58,8 @@
         isPrimary: true,
       }),
     );
+    // No toque, o navegador não gera mousemove/mouseup durante o gesto.
+    if (drag.pointerType === "touch") return;
     target.dispatchEvent(new MouseEvent("mouse" + kind, { ...init, button: 0 }));
   }
   function release(goal) {

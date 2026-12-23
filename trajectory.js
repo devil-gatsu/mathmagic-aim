@@ -15,6 +15,8 @@
     guide = null,
     hudInfo = null,
     lockButton = null,
+    markButton = null,
+    clearButton = null,
     lockedSlot = null,
     lastFired = null;
   const finite = Number.isFinite;
@@ -132,6 +134,62 @@
     cursor = null;
     ctrlCaptured = false;
   });
+  // Marca o ponto da tela como alvo manual; substitui a trava de inimigo.
+  function aimAt({ clientX, clientY, target: over }) {
+    const c = frame,
+      cv = canvas();
+    if (
+      !enabled?.checked ||
+      panel?.contains(over) ||
+      !valid(c) ||
+      !geometry(c) ||
+      !cv ||
+      performance.now() - at > 1800
+    )
+      return false;
+    const r = cv.getBoundingClientRect();
+    if (
+      !r.width ||
+      !r.height ||
+      clientX < r.left ||
+      clientX > r.right ||
+      clientY < r.top ||
+      clientY > r.bottom
+    )
+      return false;
+    lockedSlot = null;
+    target = {
+      x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
+      y: (((clientY - r.top) * c.stageHeight) / r.height - c.worldY) / c.scale,
+    };
+    cacheKey = "";
+    result = null;
+    return true;
+  }
+  // Toque: não há Ctrl/Esc. O botão "Marcar ponto" arma a marcação e o próximo
+  // toque no jogo define o alvo, sem chegar ao jogo.
+  const touchUi = matchMedia("(pointer: coarse)").matches;
+  let marking = false,
+    swallowing = false;
+  if (touchUi)
+    for (const type of [
+      "pointerdown", "pointermove", "pointerup", "touchstart", "touchmove",
+      "touchend", "mousedown", "mousemove", "mouseup", "click",
+    ])
+      window.addEventListener(
+        type,
+        (e) => {
+          if (!e.isTrusted) return;
+          if (type === "pointerdown") {
+            swallowing = marking && !panel?.contains(e.target);
+            if (swallowing && aimAt(e)) marking = false;
+          }
+          if (!swallowing) return;
+          if (e.cancelable) e.preventDefault();
+          e.stopImmediatePropagation();
+        },
+        { capture: true, passive: false },
+      );
   let ctrlCaptured = false;
   window.addEventListener(
     "keyup",
@@ -158,39 +216,10 @@
         return;
       }
       if (e.repeat || !cursor) return;
-      const c = frame,
-        cv = canvas();
-      if (
-        !enabled?.checked ||
-        panel?.contains(cursor.target) ||
-        !valid(c) ||
-        !geometry(c) ||
-        !cv ||
-        performance.now() - at > 1800
-      )
-        return;
-      const r = cv.getBoundingClientRect();
-      const { clientX, clientY } = cursor;
-      if (
-        !r.width ||
-        !r.height ||
-        clientX < r.left ||
-        clientX > r.right ||
-        clientY < r.top ||
-        clientY > r.bottom
-      )
-        return;
+      if (!aimAt(cursor)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       ctrlCaptured = true;
-      lockedSlot = null; // mira manual substitui a trava
-      target = {
-        x: (((clientX - r.left) * c.stageWidth) / r.width - c.worldX) / c.scale,
-        y:
-          (((clientY - r.top) * c.stageHeight) / r.height - c.worldY) / c.scale,
-      };
-      cacheKey = "";
-      result = null;
     },
     true,
   );
@@ -275,7 +304,8 @@
     const hud = document.createElement("div");
     hud.id = "mathmagic-hud";
     hud.style.cssText =
-      "position:fixed;left:10px;top:10px;z-index:2147483647;pointer-events:none;" +
+      "position:fixed;left:calc(10px + env(safe-area-inset-left,0px));" +
+      "top:calc(10px + env(safe-area-inset-top,0px));z-index:2147483647;pointer-events:none;" +
       "padding:6px 9px;border:1px solid rgba(140,185,220,.25);border-radius:5px;" +
       "background:rgba(8,14,24,.45);color:#e6eef5;font:11px/1.5 Arial,sans-serif;" +
       "text-align:left;white-space:pre;text-shadow:0 1px 2px rgba(0,0,0,.9)";
@@ -283,28 +313,55 @@
     title.textContent = "MathMagic Aim Pro";
     title.style.cssText = "font-weight:600;font-size:12px;color:#91cfff";
     hudInfo = document.createElement("div");
-    lockButton = document.createElement("button");
-    lockButton.type = "button";
-    lockButton.tabIndex = -1;
-    lockButton.style.cssText =
-      "display:none;pointer-events:auto;cursor:pointer;margin-top:4px;padding:2px 8px;" +
+    lockButton = hudButton(() => {
+      marking = false;
+      nextEnemy();
+    });
+    hud.append(title, hudInfo, lockButton);
+    if (touchUi) {
+      markButton = hudButton(() => {
+        marking = !marking;
+      });
+      clearButton = hudButton(() => {
+        marking = false;
+        reset();
+      });
+      clearButton.textContent = "Limpar alvo";
+      hud.append(markButton, clearButton);
+    }
+    document.body.append(hud);
+    panel = hud;
+  }
+  function hudButton(onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.style.cssText =
+      "display:none;pointer-events:auto;cursor:pointer;margin-top:4px;" +
+      `padding:${touchUi ? "8px 10px" : "2px 8px"};touch-action:manipulation;` +
       "border:1px solid rgba(145,207,255,.45);border-radius:4px;" +
       "background:rgba(145,207,255,.18);color:#e6eef5;font:11px/1.4 Arial,sans-serif";
     // O clique não pode chegar ao jogo nem dar foco ao botão: com foco, o
     // Espaço (tiro no modo Slice) acionaria o botão.
     for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"])
-      lockButton.addEventListener(type, (e) => {
+      b.addEventListener(type, (e) => {
         e.preventDefault();
         e.stopPropagation();
       });
-    lockButton.addEventListener("click", (e) => {
+    b.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (e.isTrusted) nextEnemy();
+      if (e.isTrusted) onClick();
     });
-    hud.append(title, hudInfo, lockButton);
-    document.body.append(hud);
-    panel = hud;
+    return b;
+  }
+  function updateTouchButtons(fresh) {
+    if (!touchUi) return;
+    if (!fresh) marking = false;
+    const label = marking ? "Toque no alvo…" : "Marcar ponto";
+    if (markButton.textContent !== label) markButton.textContent = label;
+    markButton.style.display = fresh ? "block" : "none";
+    clearButton.style.display = fresh && target ? "block" : "none";
   }
   function enemies() {
     if (!valid(frame) || !frame.botsOnly) return [];
@@ -370,6 +427,7 @@
     const list = fresh ? enemies() : [];
     const i = list.findIndex((p) => p.slot === lockedSlot);
     updateLockButton(fresh, list);
+    updateTouchButtons(fresh);
     const text =
       `Mobile: ${mobileName(self?.mobile)}\n` +
       (i < 0

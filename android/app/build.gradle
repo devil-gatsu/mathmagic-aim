@@ -1,0 +1,53 @@
+import groovy.json.JsonSlurper
+
+plugins { id "com.android.application" }
+
+// A extensão na raiz do repositório é a única fonte dos scripts: o manifest.json
+// define quais arquivos entram no app e em que ordem.
+def extensionDir = rootDir.parentFile
+def extensionManifest = new JsonSlurper().parse(new File(extensionDir, "manifest.json"))
+def extensionScripts = extensionManifest.content_scripts.collectMany { it.js }
+def extensionAssets = layout.buildDirectory.dir("extensionAssets")
+
+def copyExtension = tasks.register("copyExtension", Sync) {
+    from(extensionDir) { include(["manifest.json"] + extensionScripts) }
+    into extensionAssets.map { it.dir("mathmagic") }
+}
+
+android {
+    namespace "gg.mathmagic.aim"
+    compileSdk 35
+    defaultConfig {
+        applicationId "gg.mathmagic.aim"
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer)
+        versionName extensionManifest.version
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    signingConfigs {
+        // Chave de teste fixa, para o APK novo instalar por cima do antigo.
+        // Não é segredo: não usar para publicar em loja.
+        debug {
+            storeFile file("../debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir(extensionAssets)
+}
+
+tasks.named("preBuild") { dependsOn copyExtension }
+
+dependencies {
+    implementation "androidx.core:core:1.13.1"
+    implementation "androidx.webkit:webkit:1.12.1"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test:core:1.6.1"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+}
