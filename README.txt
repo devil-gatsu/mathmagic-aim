@@ -11,3 +11,5 @@ V1.6: antecipação inicial de 2 pontos de força; ajuste por erro do pacote fir
 V1.7: espelho aleatorio normalizado; revisao climatica invalida cache; tornado reavaliado apos espelho; cor laranja para efeitos experimentais. Modelos fisicos anteriores mantidos. Interacoes multiplas e precisao ainda nao validadas.
 
 V1.8: Armor S1 experimental: velocidade 9.2, vento e impulso vertical ajustados; tornado a 60 Hz com velocidade constante dentro da zona, tres travessias, entrada em qualquer direcao, voo ate 8 s. Espelho anterior mantido. Sem validacao no jogo.
+
+V1.9.2: Drag automático. Marque o alvo com Ctrl, clique com o esquerdo e arraste: o botão é solto quando a força da cena chega na força calculada (erro alvo 0,3; não solta acima de 1). Somente turno próprio e partidas sem outros humanos. Esc desarma; soltar antes dispara manualmente. Eventos sintéticos podem ser rejeitados pelo jogo. Testado só em simulação.

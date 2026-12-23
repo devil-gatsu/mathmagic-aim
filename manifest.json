@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GBW Trajectory Training",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "permissions": [
     "activeTab"
   ],
@@ -16,6 +16,7 @@
         "camera-live-core.js",
         "terrain-live.js",
         "camera-live.js",
+        "drag-release.js",
         "fire-observer.js"
       ],
       "run_at": "document_start",

@@ -5,6 +5,20 @@
  'use strict';
  const CHANNEL='__GBW_CAMERA_LIVE_V29__';
  if(window.__GBW_CAMERA_HOOK_CORE_V29__)return;
+ let liveScene=null;
+ // Partida de treino: ninguem alem do jogador local e humano. Falha fechada se
+ // o tipo de algum jogador for desconhecido.
+ function botsOnly(players,myId){
+  try{
+   let others=0,me=false;
+   for(const [id,p] of players.entries()){
+    if(id===myId){me=true;continue}
+    if(typeof p?.controller!=='string'||!p.controller||p.controller==='human')return false;
+    others++;
+   }
+   return me&&others>0;
+  }catch{return false}
+ }
  function finite(v){return typeof v==='number'&&Number.isFinite(v)}
  // O estado autoritativo do BattleScene publica weatherZones como JSON
  // (confirmado em snapshots oficiais). Nao reutilizar efeito do shot_resolved.
@@ -98,6 +112,7 @@
      terrainSceneId:window.__GBW_TERRAIN_HOOK_V1__?.identity(scene),terrainRevision:window.__GBW_TERRAIN_HOOK_V1__?.revision(scene),
      scenePlayers:candidates,
      hasActiveActor:!!activeActor,
+     botsOnly:botsOnly(statePlayers,scene.myId),
      sceneType:String(scene.renderSurface||'unknown').slice(0,24),
      observer:!!scene.observer,
      // Keep original angle for diagnostics; solver MUST use the native
@@ -121,7 +136,7 @@
   };
   const wrapper=function(...args){
    const result=Reflect.apply(original,this,args);
-   try{sceneRef=new WeakRef(this);observe(this);}catch{}
+   try{sceneRef=liveScene=new WeakRef(this);observe(this);}catch{}
    return result;
   };
   // Um heartbeat é essencial quando o updateCamera nativo fica ocioso.
@@ -167,5 +182,5 @@
   Object.defineProperty(p,'__GBW_CAMERA_OBSERVED_V29__',{value:true,configurable:true});
   return true;
  }
- Object.defineProperty(window,'__GBW_CAMERA_HOOK_CORE_V29__',{value:Object.freeze({install})});
+ Object.defineProperty(window,'__GBW_CAMERA_HOOK_CORE_V29__',{value:Object.freeze({install,scene:()=>liveScene?.deref()||null})});
 })();

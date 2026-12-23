@@ -296,7 +296,19 @@
     const text =
       `Mobile: ${mobileName(self?.mobile)}\n` +
       `Force: ${lastFired?.power ?? "—"} | Angle: ${lastFired?.angle ?? "—"}`;
-    if (hudInfo.textContent !== text) hudInfo.textContent = text;
+    const full = target ? `${text}\nDrag auto: ${dragState()}` : text;
+    if (hudInfo.textContent !== full) hudInfo.textContent = full;
+  }
+  let dragArmedAt = -Infinity;
+  function dragState() {
+    if (!frame?.botsOnly) return "só contra bots";
+    return performance.now() - dragArmedAt < 200 ? "pronto" : "aguardando";
+  }
+  // Renovado a cada quadro com solução válida; drag-release.js expira sozinho.
+  function armDrag(power) {
+    if (!frame.botsOnly || !ownTurn() || charge) return;
+    dragArmedAt = performance.now();
+    window.postMessage({ channel: "__MMA_DRAG_V1__", power }, location.origin);
   }
   function ownTurn() {
     const c = frame;
@@ -614,6 +626,7 @@
       return;
     }
     solutionAt = performance.now();
+    armDrag(result.power);
     const color = isNak
       ? "#ffb347"
       : result.warnings?.some((w) => /TORNADO|ESPELHO|Espelho/.test(w))
